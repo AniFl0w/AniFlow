@@ -1,0 +1,46 @@
+workflows:
+  ios-ipa:
+    name: AniFlow IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+      vars:
+        APP_URL: "https://anifl0w.github.io/AniFlow/"
+    scripts:
+      - name: Build unsigned IPA
+        script: |
+          set -e
+          A=Payload/AniFlow.app
+          N=${PROJECT_BUILD_NUMBER:-1}
+          mkdir -p $A
+          sed "s|__APP_URL__|$APP_URL|" App.swift > main_app.swift
+          xcrun -sdk iphoneos swiftc -parse-as-library -O -target arm64-apple-ios15.0 main_app.swift -o $A/AniFlow
+          cp index.html $A/
+          curl -fsSL https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.5/build/mp4-muxer.js -o $A/mp4-muxer.js
+          sips -z 120 120 icon.png --out "$A/AppIcon60x60@2x.png"
+          sips -z 180 180 icon.png --out "$A/AppIcon60x60@3x.png"
+          cat > $A/Info.plist <<P
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+          <key>CFBundleExecutable</key><string>AniFlow</string>
+          <key>CFBundleIdentifier</key><string>com.aniflow.app</string>
+          <key>CFBundleName</key><string>AniFlow</string>
+          <key>CFBundleDisplayName</key><string>AniFlow</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>CFBundleShortVersionString</key><string>1.$N</string>
+          <key>CFBundleVersion</key><string>$N</string>
+          <key>MinimumOSVersion</key><string>15.0</string>
+          <key>LSRequiresIPhoneOS</key><true/>
+          <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+          <key>UILaunchScreen</key><dict/>
+          <key>NSPhotoLibraryAddUsageDescription</key><string>Сохранение ваших работ</string>
+          <key>NSCameraUsageDescription</key><string>Съёмка картинки для проекта</string>
+          <key>NSMicrophoneUsageDescription</key><string>Запись видео для проекта</string>
+          <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+          <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon60x60</string></array></dict></dict>
+          </dict></plist>
+          P
+          zip -qr AniFlow.ipa Payload
+    artifacts:
+      - AniFlow.ipa
