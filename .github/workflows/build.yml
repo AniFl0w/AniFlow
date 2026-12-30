@@ -1,0 +1,68 @@
+name: APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Prepare project
+        env:
+          KEY: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          test -n "$KEY" || { echo "Нет секрета KEYSTORE_B64"; exit 1; }
+          M=p/app/src/main
+          mkdir -p $M/java/com/aniflow/app $M/assets $M/res/mipmap-xxxhdpi
+          cp index.html $M/assets/
+          cp icon.png $M/res/mipmap-xxxhdpi/ic_launcher.png
+          curl -fsSL https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.5/build/mp4-muxer.js -o $M/assets/mp4-muxer.js
+          URL="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/"
+          sed "s|__APP_URL__|$URL|" MainActivity.java > $M/java/com/aniflow/app/MainActivity.java
+          echo "$KEY" | base64 -d > p/app/key.p12
+          cat > p/settings.gradle <<'G'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          G
+          cat > p/app/build.gradle <<G
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'com.aniflow.app'
+            compileSdk 34
+            defaultConfig { applicationId 'com.aniflow.app'; minSdk 29; targetSdk 34; versionCode $GITHUB_RUN_NUMBER; versionName '1.$GITHUB_RUN_NUMBER' }
+            signingConfigs { main { storeFile file('key.p12'); storeType 'pkcs12'; storePassword 'aniflow'; keyAlias 'aniflow'; keyPassword 'aniflow' } }
+            buildTypes { release { signingConfig signingConfigs.main } }
+            lint { checkReleaseBuilds false }
+          }
+          G
+          cat > $M/AndroidManifest.xml <<'G'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="AniFlow" android:icon="@mipmap/ic_launcher"
+                android:theme="@android:style/Theme.Material.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true"
+                  android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          G
+      - run: gradle -p p assembleRelease
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp p/app/build/outputs/apk/release/app-release.apk AniFlow.apk
+          gh release create v$GITHUB_RUN_NUMBER AniFlow.apk --title "AniFlow 1.$GITHUB_RUN_NUMBER" --notes "APK"
